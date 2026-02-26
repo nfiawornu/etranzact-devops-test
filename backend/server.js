@@ -12,7 +12,7 @@ const pool = new Pool({
   port: 5432
 });
 
-app.get("/health", (req, res) => res.send("OK"));
+app.get("/api/health", (req, res) => res.send("OK"));
 
 app.post("/api/pay", async (req, res) => {
   const { amount } = req.body;
