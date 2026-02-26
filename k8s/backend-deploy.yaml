@@ -3,6 +3,11 @@ kind: Deployment
 metadata:
   name: backend
 spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%        # Spin up 25% extra pods during update
+      maxUnavailable: 25% 
   selector:
     matchLabels:
       app: backend
@@ -13,9 +18,16 @@ spec:
     spec:
       containers:
       - name: backend
-        image: registry.etranzact.net/db:latest 
+        image: registry.etranzact.net/backend:latest 
         ports:
         - containerPort: 3000
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "100m"    # 1/10th of a core
+          limits:
+            memory: "128Mi"
+            cpu: "500m"    # Max 1/2 core
         livenessProbe:
           httpGet:
             path: /api/health
