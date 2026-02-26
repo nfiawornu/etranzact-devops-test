@@ -1,0 +1,100 @@
+pipeline {
+    agent any
+
+    environment {
+        DOCKER_REGISTRY = "your-docker-repo" // e.g., index.docker.io/username
+        FRONTEND_IMAGE  = "${DOCKER_REGISTRY}/frontend:${GIT_COMMIT}"
+        BACKEND_IMAGE   = "${DOCKER_REGISTRY}/backend:${GIT_COMMIT}"
+        KUBECONFIG_ID   = "k8s-cluster-credentials"
+        REGISTRY_CREDS  = "docker-hub-credentials"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Quality & Security') {
+            parallel {
+                stage('Unit Testing') {
+                    steps {
+                        sh 'npm --prefix ./frontend test'
+                        sh 'npm --prefix ./backend test'
+                    }
+                }
+                stage('Security Scan') {
+                    steps {
+                        // Using Trivy for filesystem scanning
+                        sh 'trivy fs --severity HIGH,CRITICAL .'
+                    }
+                }
+            }
+        }
+
+        stage('Build & Push') {
+            parallel {
+                stage('Frontend') {
+                    steps {
+                        script {
+                            docker.withRegistry('', REGISTRY_CREDS) {
+                                def feImage = docker.build(FRONTEND_IMAGE, "./frontend")
+                                feImage.push()
+                            }
+                        }
+                    }
+                }
+                stage('Backend') {
+                    steps {
+                        script {
+                            docker.withRegistry('', REGISTRY_CREDS) {
+                                def beImage = docker.build(BACKEND_IMAGE, "./backend")
+                                beImage.push()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Deploy to Staging') {
+            steps {
+                withKubeConfig([credentialsId: KUBECONFIG_ID]) {
+                    sh "kubectl apply -f ./k8s --namespace staging"
+                    // Update images in the staging deployment
+                    sh "kubectl set image deployment/frontend nginx=${FRONTEND_IMAGE} --namespace staging"
+                    sh "kubectl set image deployment/backend node=${BACKEND_IMAGE} --namespace staging"
+                }
+            }
+        }
+
+        stage('Approval Gate') {
+            steps {
+                timeout(time: 24, unit: 'HOURS') {
+                    input message: "Deploy to Production?", ok: "Approve"
+                }
+            }
+        }
+
+        stage('Deploy to Production') {
+            steps {
+                withKubeConfig([credentialsId: KUBECONFIG_ID]) {
+                    sh "kubectl apply -f ./k8s --namespace production"
+                    sh "kubectl set image deployment/frontend nginx=${FRONTEND_IMAGE} --namespace production"
+                    sh "kubectl set image deployment/backend node=${BACKEND_IMAGE} --namespace production"
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh ' docker system prune '
+            cleanWs()
+        }
+        failure {
+            echo "Pipeline failed. Check the logs for details."
+        }
+    }
+}
