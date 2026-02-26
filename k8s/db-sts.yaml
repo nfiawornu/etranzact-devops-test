@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+spec:
+  selector:
+    matchLabels:
+      app: db
+  serviceName: "db"
+  replicas: 2 # by default is 1
+  minReadySeconds: 10 # by default is 0
+  template:
+    metadata:
+      labels:
+        app: db # has to match .spec.selector.matchLabels
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+      - name: db
+        image: registry.etranzact.net/db:latest
+        ports:
+        - containerPort: 5432
+          name: db
+        volumeMounts:
+        - name: dbdata
+          mountPath: /var/lib/postgresql
+      volumes:
+      - name: dbdata
+        persistentVolumeClaim:
+          claimName: dbdata
+      - name: init-script
+        configMap:
+          name: db-init-script
+  volumeClaimTemplates:
+  - metadata:
+      name: dbdata
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      storageClassName: "my-storage-class"
+      resources:
+        requests:
+          storage: 1Gi
